@@ -1,119 +1,93 @@
-# DIO_Fintek_F8196x_F8186x
+# DIO-Fintek-F8196x-F8186x
 
-這是一個用於控制 Fintek F81866 晶片 GPIO 功能的 Python 專案。該專案提供了底層硬體存取和 GPIO 控制功能，適用於需要直接控制 GPIO 引腳的嵌入式或工業應用。
+在 x86-64 Linux 上用 Python 讀寫 Fintek Super I/O 晶片的 8 個 GPIO，並在終端印出 GPIO 0 到 3 的狀態變化。
 
-## 專案結構
+> **執行前請確認接線：** 初始化時會把 GPIO 4 到 7 設為輸出。如果這些腳位接到其他訊號源，可能造成硬體損壞。
 
-```
-DIO_Fintek_F8196x_F8186x/
-├── justRead.py          # 主程式：GPIO 狀態監控和變化檢測
-├── lib/
-│   ├── f81866.py        # F81866 晶片底層存取封裝
-│   ├── f81866_gpio.py   # GPIO 控制功能模組
-│   └── libf81866.so     # C 語言實作的共享函式庫
-└── README.md            # 專案說明文件
-```
+## 驗證狀態
 
-## 功能特色
+- 實機：尚未驗證，repo 內沒有主機板型號、接線或測試紀錄。
+- 沒有對應硬體時無法執行，也沒有模擬模式。
 
-- **硬體存取**：透過 I/O 埠直接存取 Fintek F81866 晶片
-- **GPIO 控制**：支援 GPIO 輸入/輸出模式設定和狀態讀取
-- **即時監控**：持續監控 GPIO 狀態變化並即時回報
-- **跨平台**：支援 Linux 系統（需要 root 權限）
+## 需求
 
-## 檔案說明
+- x86-64 Linux，使用 glibc。`lib/libf81866.so` 只有這個平台的版本。
+- Python 3，不需要其他套件。
+- root 權限，因為程式直接存取 I/O 埠。
+- 主機板上有支援的 Fintek 晶片。
 
-### justRead.py
-主程式檔案，提供以下功能：
-- 初始化 F81866 晶片和 GPIO 系統
-- 監控 GPIO 0~3 的狀態變化
-- 即時顯示 GPIO 狀態變化事件
+函式庫啟動時會讀取晶片識別碼，廠商碼須為 `0x1934`，晶片碼須為下列其中之一：`0x1010`、`0x0704`、`0x1502`。其他晶片會回報找不到。
 
-### lib/f81866.py
-F81866 晶片的底層存取封裝，提供：
-- `init()`: 初始化晶片
-- `unlock()`/`lock()`: 解鎖/鎖定晶片存取
-- `read(reg)`: 讀取指定暫存器
-- `write(reg, val)`: 寫入指定暫存器
-- `set_logic_device(dev)`: 設定邏輯裝置
+## 快速開始
 
-### lib/f81866_gpio.py
-GPIO 控制模組，提供：
-- `get_gpio_input(index)`: 讀取指定 GPIO 輸入狀態
-- `set_gpio_output(index, value)`: 設定指定 GPIO 輸出狀態
-- `set_gpio_direction(index, mode)`: 設定 GPIO 方向（輸入/輸出）
-- `init_gpio()`: 初始化 GPIO 系統
-
-### lib/libf81866.so
-C 語言實作的共享函式庫，提供底層硬體存取功能。
-
-## 系統需求
-
-- **作業系統**: Linux
-- **權限**: 需要 root 權限（sudo）
-- **Python**: Python 3.x
-- **依賴套件**: ctypes（Python 內建模組）
-
-## 安裝與使用
-
-### 1. 取得 root 權限
 ```bash
-sudo su
+git clone https://github.com/JW-Albert/DIO-Fintek-F8196x-F8186x.git
+cd DIO-Fintek-F8196x-F8186x
+sudo python3 justRead.py
 ```
 
-### 2. 執行程式
-```bash
-python3 justRead.py
+程式會先印出 GPIO 0 到 3 的狀態，之後每 0.1 秒檢查一次，有變化時印出：
+
+```text
+State changed!
+GPIO0: 1 -> 0
 ```
 
-### 3. 程式功能
-程式會：
-1. 初始化 F81866 晶片
-2. 設定 GPIO 系統
-3. 顯示初始 GPIO 0~3 狀態
-4. 持續監控 GPIO 狀態變化
-5. 當檢測到狀態變化時，顯示變化詳情
+按 `Ctrl+C` 結束。
 
-## 使用範例
+## 在自己的程式中使用
+
+在專案根目錄建立程式，並用 `sudo` 執行。必須先呼叫 `iopl(3)` 取得 I/O 埠權限，否則第一次存取時程式會崩潰。
 
 ```python
+import ctypes
+
 import lib.f81866 as f81866
 import lib.f81866_gpio as gpio
 
-# 初始化
-f81866.init()
-gpio.init_gpio()
+if ctypes.CDLL("libc.so.6").iopl(3) != 0:
+    raise SystemExit("無法取得 I/O 埠權限，請使用 sudo 執行")
+if f81866.init() != 0:
+    raise SystemExit("找不到支援的 Fintek 晶片")
 
-# 讀取 GPIO 0 狀態
-value = gpio.get_gpio_input(0)
-print(f"GPIO 0: {value}")
-
-# 設定 GPIO 4 為輸出並設為高電平
-gpio.set_gpio_direction(4, 1)  # 設為輸出
-gpio.set_gpio_output(4, 1)     # 設為高電平
+gpio.init_gpio()                # GPIO 4 到 7 會變成輸出
+print(gpio.get_gpio_input(0))   # 0 或 1
+gpio.set_gpio_output(4, 1)      # GPIO 4 輸出高電位
 ```
 
-## 注意事項
+### GPIO 函式（`lib/f81866_gpio.py`）
 
-1. **權限要求**: 此程式需要 root 權限才能存取硬體 I/O 埠
-2. **硬體相容性**: 僅支援 Fintek F81866 系列晶片
-3. **GPIO 範圍**: 支援 GPIO 0~7，其中 GPIO 4~7 預設為輸出模式
-4. **即時性**: 程式使用 0.1 秒的輪詢間隔，適合一般應用需求
+| 函式 | 說明 |
+|---|---|
+| `init_gpio()` | 啟用 GPIO，並把 GPIO 4 到 7 設為輸出 |
+| `get_gpio_input(index)` | 讀取腳位狀態，回傳 0 或 1 |
+| `set_gpio_output(index, value)` | 設定輸出值 |
+| `set_gpio_direction(index, mode)` | 設定方向，0 為輸入，1 為輸出 |
 
-## 錯誤處理
+`index` 只取最低 3 個位元，所以 8 會被當成 0，不會回報錯誤。
 
-程式包含以下錯誤檢查：
-- I/O 權限檢查
-- F81866 晶片存在性檢查
-- GPIO 索引範圍檢查
+### 暫存器函式（`lib/f81866.py`）
+
+| 函式 | 說明 |
+|---|---|
+| `init()` | 偵測晶片，成功回傳 0，失敗回傳 -1 |
+| `set_logic_device(dev)` | 選擇邏輯裝置，GPIO 為 `0x06` |
+| `read(reg)`、`write(reg, val)` | 讀寫暫存器，會自動解鎖與上鎖 |
+| `unlock()`、`lock()` | 手動進入或離開設定模式 |
+
+## 關鍵設計決策
+
+- **自動偵測設定埠。** 不同主機板的位址不同，所以先試 `0x4E`，找不到再試 `0x2E`。代價是偵測時會對這兩個位址寫入解鎖指令，即使該處是其他晶片。
+- **每次讀寫都解鎖再上鎖。** 避免晶片停在設定模式。代價是「選擇裝置」與「讀寫」不是同一個不可分割的動作，多個程式同時使用時可能互相干擾。
+- **用輪詢，不用中斷。** 實作簡單，代價是短於 0.1 秒的脈衝可能漏掉。
+
+## 限制
+
+- 同一次檢查中有多個腳位變化時，只會印出編號最小的一個。
+- 初始比較值固定為 1，所以啟動時為 0 的腳位會被印成一次變化。
+- `set_gpio_output()` 以目前的腳位狀態為基礎，再寫入輸出暫存器，因此可能一併改變其他腳位的輸出設定。
+- `lib/libf81866.so` 沒有附上 C 原始碼。
 
 ## 授權
 
-此專案為硬體控制專用，請確保在適當的硬體環境中使用。
-
-## 技術支援
-
-如有問題或需要技術支援，請檢查：
-1. 硬體連接是否正確
-2. 是否具有適當的系統權限
-3. F81866 晶片是否正常運作 
+本 repo 目前沒有 `LICENSE` 檔案，`lib/libf81866.so` 也沒有附授權文字。
